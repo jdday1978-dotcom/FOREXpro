@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>FX Signal Pro Elite - Multi-Indicator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --accent: #3b82f6; }
+        .light-theme { --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --accent: #2563eb; }
+        
+        body { background-color: var(--bg); color: var(--text); transition: background 0.3s ease; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        .card { background-color: var(--card); border: 1px solid rgba(255,255,255,0.05); transition: all 0.3s ease; }
+        .light-theme .card { border: 1px solid rgba(0,0,0,0.1); box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        
+        .signal-strong-buy { border-left: 6px solid #15803d; background: linear-gradient(90deg, rgba(21,128,61,0.1) 0%, transparent 100%); }
+        .signal-buy { border-left: 6px solid #22c55e; box-shadow: inset 10px 0 20px -10px rgba(34, 197, 94, 0.2); }
+        .signal-sell { border-left: 6px solid #ef4444; box-shadow: inset 10px 0 20px -10px rgba(239, 68, 68, 0.2); }
+        .signal-strong-sell { border-left: 6px solid #991b1b; background: linear-gradient(90deg, rgba(153,27,27,0.1) 0%, transparent 100%); }
+        .signal-hold { border-left: 6px solid #eab308; }
+        
+        .strength-bar { height: 6px; background: rgba(100, 116, 139, 0.2); border-radius: 3px; overflow: hidden; }
+        .strength-fill { height: 100%; transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1); }
+        
+        .indicator-pill { 
+            display: inline-flex; align-items: center; gap: 4px; 
+            padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: bold;
+            background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+        .indicator-pill.buy { background: rgba(34, 197, 94, 0.15); color: #4ade80; border-color: rgba(34, 197, 94, 0.3); }
+        .indicator-pill.sell { background: rgba(239, 68, 68, 0.15); color: #f87171; border-color: rgba(239, 68, 68, 0.3); }
+        .indicator-pill.neutral { background: rgba(234, 179, 8, 0.15); color: #facc15; border-color: rgba(234, 179, 8, 0.3); }
+        .indicator-pill.error { background: rgba(100, 116, 139, 0.15); color: #94a3b8; border-color: rgba(100, 116, 139, 0.3); }
+        
+        .copy-btn:active { transform: scale(0.95); background-color: var(--accent); color: white; }
+        .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #3b82f6; color: white; padding: 10px 20px; border-radius: 30px; font-size: 13px; font-weight: bold; display: none; z-index: 999; box-shadow: 0 10px 15px rgba(0,0,0,0.2); }
+        
+        .live-dot { height: 8px; width: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+        .animate-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+        
+        .news-item { border-left: 2px solid #3b82f6; padding-left: 12px; transition: all 0.3s ease; }
+        .news-item:hover { border-left-color: #60a5fa; background: rgba(59, 130, 246, 0.05); }
+        
+        .indicator-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+        .indicator-box { background: rgba(15, 23, 42, 0.3); padding: 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); }
+        .light-theme .indicator-box { background: rgba(241, 245, 249, 0.5); border-color: rgba(0,0,0,0.05); }
+        
+        .retry-btn { 
+            position: fixed; bottom: 20px; right: 20px; 
+            background: #3b82f6; color: white; 
+            padding: 10px 16px; border-radius: 20px; 
+            font-size: 12px; font-weight: bold;
+            border: none; cursor: pointer; z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            display: none;
+        }
+        .retry-btn:active { transform: scale(0.95); }
+    </style>
+</head>
+<body class="p-4 pb-12">
+
+    <div id="toast" class="toast">Copied to Clipboard!</div>
+    <button id="retry-btn" class="retry-btn" onclick="forceRefresh()">🔄 Refresh Data</button>
+
+    <header class="flex justify-between items-center mb-6">
+        <div>
+            <h1 class="text-2xl font-black tracking-tighter italic">FX<span class="text-blue-500">PRO</span> <span class="text-xs align-top opacity-50">ELITE</span></h1>
+            <div class="flex items-center text-[10px] uppercase tracking-widest font-bold opacity-50">
+                <span id="conn-dot" class="live-dot bg-red-500 animate-pulse"></span>
+                <span id="conn-text">Connecting...</span>
+            </div>
+        </div>
+        <button onclick="toggleTheme()" class="w-10 h-10 rounded-xl bg-slate-800/50 flex items-center justify-center text-lg border border-white/10">🌓</button>
+    </header>
+
+    <div class="flex bg-slate-800/30 p-1 rounded-xl mb-6 border border-white/5">
+        <button onclick="changeTF('1min', this)" class="tf-btn flex-1 py-2 text-xs font-bold rounded-lg bg-blue-600 text-white">1M</button>
+        <button onclick="changeTF('15min', this)" class="tf-btn flex-1 py-2 text-xs font-bold rounded-lg opacity-50">15M</button>
+        <button onclick="changeTF('1h', this)" class="tf-btn flex-1 py-2 text-xs font-bold rounded-lg opacity-50">1H</button>
+        <button onclick="changeTF('4h', this)" class="tf-btn flex-1 py-2 text-xs font-bold rounded-lg opacity-50">4H</button>
+    </div>
+
+    <main class="space-y-4 mb-8">
+        <div id="signals-container"></div>
+    </main>
+
+    <section class="rounded-2xl border border-white/5 p-4 bg-slate-800/10">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-xs font-black uppercase tracking-widest opacity-40 italic">Yahoo Finance News</h3>
+            <span class="text-[10px] opacity-30">via RSS</span>
+        </div>
+        <div id="news-list" class="space-y-4">
+            <div class="animate-pulse flex space-x-4">
+                <div class="flex-1 space-y-2 py-1">
+                    <div class="h-2 bg-slate-700 rounded"></div>
+                    <div class="h-2 bg-slate-700 rounded w-5/6"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <script>
+        const API_KEY = '98083c53df234a15a137946ac391ac40';
+        const PAIRS = [
+            { id: 'gbpjpy', name: 'GBP/JPY', desc: 'Pound / Yen', pip: 0.35, symbol: 'GBPJPY=X' },
+            { id: 'eurgbp', name: 'EUR/GBP', desc: 'Euro / Pound', pip: 0.0015, symbol: 'EURGBP=X' },
+            { id: 'eurusd', name: 'EUR/USD', desc: 'Euro / Dollar', pip: 0.0001, symbol: 'EURUSD=X' },
+            { id: 'usdjpy', name: 'USD/JPY', desc: 'Dollar / Yen', pip: 0.01, symbol: 'USDJPY=X' }
+        ];
+        let currentTF = '1min';
+        let lastPrices = {};
+        let indicatorData = {};
+        let pendingUpdates = {};
+        let updateTimeouts = {};
+
+        function init() {
+            renderCards();
+            fetchPrices();
+            fetchAllIndicators();
+            fetchYahooNews();
+            setInterval(fetchPrices, 5000);
+            setInterval(fetchAllIndicators, 60000);
+            setInterval(fetchYahooNews, 300000);
+            
+            // Show retry button if stuck
+            setTimeout(() => {
+                document.getElementById('retry-btn').style.display = 'block';
+            }, 10000);
+        }
+
+        function renderCards() {
+            const container = document.getElementById('signals-container');
+            container.innerHTML = PAIRS.map(pair => `
+                <div id="card-${pair.id}" class="card p-5 rounded-3xl mb-4">
+                    <div class="flex justify-between items-start mb-4">
+                        <div>
+                            <h2 class="text-xl font-black">${pair.name}</h2>
+                            <p class="text-xs opacity-50 font-medium">${pair.desc}</p>
+                        </div>
+                        <div class="text-right">
+                            <div id="price-${pair.id}" class="text-2xl font-mono font-bold">--.--</div>
+                            <div id="change-${pair.id}" class="text-xs font-bold">--</div>
+                        </div>
+                    </div>
+                    
+                    <div class="flex items-center justify-between mb-4 p-3 bg-slate-800/30 rounded-xl">
+                        <div>
+                            <div class="text-[10px] uppercase tracking-widest opacity-40 mb-1">Signal</div>
+                            <div id="signal-${pair.id}" class="text-sm font-black text-yellow-400">ANALYZING...</div>
+                            <div id="signal-tags-${pair.id}" class="flex gap-1 mt-1 flex-wrap"></div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-[10px] uppercase tracking-widest opacity-40 mb-1">Confidence</div>
+                            <div class="w-24 strength-bar">
+                                <div id="strength-${pair.id}" class="strength-fill bg-blue-500" style="width: 0%"></div>
+                            </div>
+                            <div id="confidence-text-${pair.id}" class="text-[10px] font-bold mt-1 opacity-60">0%</div>
+                        </div>
+                    </div>
+
+                    <div class="indicator-grid" id="indicators-${pair.id}">
+                        <div class="indicator-box">
+                            <div class="text-[9px] uppercase opacity-40 mb-1">RSI (14)</div>
+                            <div id="rsi-${pair.id}" class="text-sm font-bold font-mono text-slate-500">Loading...</div>
+                        </div>
+                        <div class="indicator-box">
+                            <div class="text-[9px] uppercase opacity-40 mb-1">MACD</div>
+                            <div id="macd-${pair.id}" class="text-sm font-bold font-mono text-slate-500">Loading...</div>
+                        </div>
+                        <div class="indicator-box">
+                            <div class="text-[9px] uppercase opacity-40 mb-1">BB Position</div>
+                            <div id="bb-${pair.id}" class="text-sm font-bold font-mono text-slate-500">Loading...</div>
+                        </div>
+                        <div class="indicator-box">
+                            <div class="text-[9px] uppercase opacity-40 mb-1">Stoch (14)</div>
+                            <div id="stoch-${pair.id}" class="text-sm font-bold font-mono text-slate-500">Loading...</div>
+                        </div>
+                        <div class="indicator-box">
+                            <div class="text-[9px] uppercase opacity-40 mb-1">EMA (9/21)</div>
+                            <div id="ema-${pair.id}" class="text-sm font-bold font-mono text-slate-500">Loading...</div>
+                        </div>
+                        <div class="indicator-box">
+                            <div class="text-[9px] uppercase opacity-40 mb-1">ADX</div>
+                            <div id="adx-${pair.id}" class="text-sm font-bold font-mono text-slate-500">Loading...</div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 text-xs mt-4">
+                        <div class="bg-slate-800/20 p-2 rounded-lg">
+                            <span class="opacity-40 block text-[10px]">Entry</span>
+                            <span id="entry-${pair.id}" class="font-mono font-bold">--</span>
+                        </div>
+                        <div class="bg-slate-800/20 p-2 rounded-lg">
+                            <span class="opacity-40 block text-[10px]">SL/TP</span>
+                            <span id="sltp-${pair.id}" class="font-mono font-bold">--/--</span>
+                        </div>
+                    </div>
+                    
+                    <button onclick="copySignal('${pair.id}')" class="copy-btn mt-3 w-full py-2 bg-slate-700/30 rounded-lg text-xs font-bold border border-white/10 transition-all">
+                        COPY SIGNAL
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        async function fetchPrices() {
+            try {
+                const symbols = PAIRS.map(p => p.id.toUpperCase()).join(',');
+                const response = await fetch(`https://api.twelvedata.com/price?symbol=${symbols}&apikey=${API_KEY}`);
+                const data = await response.json();
+                
+                document.getElementById('conn-dot').className = 'live-dot bg-green-500';
+                document.getElementById('conn-text').textContent = 'LIVE';
+                
+                PAIRS.forEach(pair => {
+                    const price = data[pair.id.toUpperCase()]?.price || data.price;
+                    if (price) {
+                        updatePrice(pair.id, parseFloat(price));
+                    }
+                });
+            } catch (e) {
+                console.error('Price fetch error:', e);
+                document.getElementById('conn-text').textContent = 'OFFLINE';
+            }
+        }
+
+        function updatePrice(id, price) {
+            const el = document.getElementById(`price-${id}`);
+            const changeEl = document.getElementById(`change-${id}`);
+            
+            if (lastPrices[id]) {
+                const diff = price - lastPrices[id];
+                const pct = ((diff / lastPrices[id]) * 100).toFixed(2);
+                changeEl.textContent = (diff >= 0 ? '+' : '') + pct + '%';
+                changeEl.className = `text-xs font-bold ${diff >= 0 ? 'text-green-400' : 'text-red-400'}`;
+            }
+            
+            el.textContent = price.toFixed(id === 'eurgbp' ? 4 : 2);
+            lastPrices[id] = price;
+        }
+
+        function fetchAllIndicators() {
+            PAIRS.forEach(pair => {
+                indicatorData[pair.id] = {};
+                pendingUpdates[pair.id] = 0;
+                
+                // Fetch all indicators with individual error handling
+                fetchRSI(pair);
+                fetchMACD(pair);
+                fetchBollinger(pair);
+                fetchStochastic(pair);
+                fetchEMA(pair);
+                fetchADX(pair);
+                
+                // Set timeout to force update even if some indicators fail
+                if (updateTimeouts[pair.id]) clearTimeout(updateTimeouts[pair.id]);
+                updateTimeouts[pair.id] = setTimeout(() => {
+                    console.log(`Forcing update for ${pair.id} with partial data`);
+                    updateCompositeSignal(pair.id, true);
+                }, 8000); // Force update after 8 seconds
+            });
+        }
+
+        async function fetchRSI(pair) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 5000);
+                
+                const response = await fetch(
+                    `https://api.twelvedata.com/rsi?symbol=${pair.id.toUpperCase()}&interval=${currentTF}&time_period=14&apikey=${API_KEY}`,
+                    { signal: controller.signal }
+                );
+                clearTimeout(timeoutId);
+                
+                const data = await response.json();
+                if (data.value && !data.code) {
+                    indicatorData[pair.id].rsi = parseFloat(data.value);
+                    document.getElementById(`rsi-${pair.id}`).textContent = parseFloat(data.value).toFixed(1);
+                    document.getElementById(`rsi-${pair.id}`).className = 'text-sm font-bold font-mono';
+                } else {
+                    throw new Error(data.message || 'Invalid RSI data');
+                }
+            } catch (e) {
+                console.error(`RSI error for ${pair.id}:`, e);
+                indicatorData[pair.id].rsi = null;
+                document.getElementById(`rsi-${pair.id}`).innerHTML = '<span class="text-slate-500">--</span>';
+            } finally {
+                markIndicatorLoaded(pair.id);
+            }
+        }
+
+        async function fetchMACD(pair) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 5000);
+                
+                const response = await fetch(
+                    `https://api.twelvedata.com/macd?symbol=${pair.id.toUpperCase()}&interval=${currentTF}&fast_period=12&slow_period=26&signal_period=9&apikey=${API_KEY}`,
+                    { signal: controller.signal }
+                );
+                clearTimeout(timeoutId);
+                
+                const data = await response.json();
+                if (data.value_macd && !data.code) {
+                    const macd = parseFloat(data.value_macd);
+                    const signal = parseFloat(data.value_signal);
+                    indicatorData[pair.id].macd = macd;
+                    indicatorData[pair.id].macdSignal = signal;
+                    indicatorData[pair.id].macdHist = parseFloat(data.value_histogram);
+                    
+                    const status = macd > signal ? 'BULLISH' : 'BEARISH';
+                    const color = macd > signal ? 'text-green-400' : 'text-red-400';
+                    document.getElementById(`macd-${pair.id}`).innerHTML = `<span class="${color}">${status}</span>`;
+                } else {
+                    throw new Error(data.message || 'Invalid MACD data');
+                }
+            } catch (e) {
+                console.error(`MACD error for ${pair.id}:`, e);
+                indicatorData[pair.id].macd = null;
+                document.getElementById(`macd-${pair.id}`).innerHTML = '<span class="text-slate-500">--</span>';
+            } finally {
+                markIndicatorLoaded(pair.id);
+            }
+        }
+
+        async function fetchBollinger(pair) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 5000);
+                
+                const response = await fetch(
+                    `https://api.twelvedata.com/bbands?symbol=${pair.id.toUpperCase()}&interval=${currentTF}&time_period=20&sd=2&apikey=${API_KEY}`,
+                    { signal: controller.signal }
+                );
+                clearTimeout(timeoutId);
+                
+                const data = await response.json();
+                if (data.value_upper_band && !data.code) {
+                    const upper = parseFloat(data.value_upper_band);
+                    const lower = parseFloat(data.value_lower_band);
+                    const middle = parseFloat(data.value_middle_band);
+                    const price = lastPrices[pair.id] || middle;
+                    
+                    indicatorData[pair.id].bbUpper = upper;
+                    indicatorData[pair.id].bbLower = lower;
+                    indicatorData[pair.id].bbMiddle = middle;
+                    
+                    const position = ((price - lower) / (upper - lower)) * 100;
+                    indicatorData[pair.id].bbPosition = position;
+                    
+                    let status = 'MID';
+                    if (position > 90) status = 'UPPER';
+                    else if (position < 10) status = 'LOWER';
+                    else if (position > 60) status = 'HIGH';
+                    else if (position < 40) status = 'LOW';
+                    
+                    const color = position > 60 ? 'text-red-400' : position < 40 ? 'text-green-400' : 'text-yellow-400';
+                    document.getElementById(`bb-${pair.id}`).innerHTML = `<span class="${color}">${status}</span>`;
+                } else {
+                    throw new Error(data.message || 'Invalid BB data');
+                }
+            } catch (e) {
+                console.error(`BB error for ${pair.id}:`, e);
+                indicatorData[pair.id].bbPosition = null;
+                document.getElementById(`bb-${pair.id}`).innerHTML = '<span class="text-slate-500">--</span>';
+            } finally {
+                markIndicatorLoaded(pair.id);
+            }
+        }
+
+        async function fetchStochastic(pair) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 5000);
+                
+                const response = await fetch(
+                    `https://api.twelvedata.com/stoch?symbol=${pair.id.toUpperCase()}&interval=${currentTF}&fast_k_period=14&slow_k_period=3&slow_d_period=3&apikey=${API_KEY}`,
+                    { signal: controller.signal }
+                );
+                clearTimeout(timeoutId);
+                
+                const data = await response.json();
+                if (data.value_slow_k && !data.code) {
+                    const k = parseFloat(data.value_slow_k);
+                    indicatorData[pair.id].stochK = k;
+                    
+                    let status = 'NEUTRAL';
+                    if (k > 80) status = 'OVERBOUGHT';
+                    else if (k < 20) status = 'OVERSOLD';
+                    
+                    const color = k > 80 ? 'text-red-400' : k < 20 ? 'text-green-400' : 'text-yellow-400';
+                    document.getElementById(`stoch-${pair.id}`).innerHTML = `<span class="${color}">${k.toFixed(0)}</span>`;
+                } else {
+                    throw new Error(data.message || 'Invalid Stoch data');
+                }
+            } catch (e) {
+                console.error(`Stoch error for ${pair.id}:`, e);
+                indicatorData[pair.id].stochK = null;
+                document.getElementById(`stoch-${pair.id}`).innerHTML = '<span class="text-slate-500">--</span>';
+            } finally {
+                markIndicatorLoaded(pair.id);
+            }
+        }
+
+        async function fetchEMA(pair) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 6000);
+                
+                const [ema9Res, ema21Res] = await Promise.all([
+                    fetch(`https://api.twelvedata.com/ema?symbol=${pair.id.toUpperCase()}&interval=${currentTF}&time_period=9&apikey=${API_KEY}`, { signal: controller.signal }),
+                    fetch(`https://api.twelvedata.com/ema?symbol=${pair.id.toUpperCase()}&interval=${currentTF}&time_period=21&apikey=${API_KEY}`, { signal: controller.signal })
+                ]);
+                clearTimeout(timeoutId);
+                
+                const ema9Data = await ema9Res.json();
+                const ema21Data = await ema21Res.json();
+                
+                if (ema9Data.value && ema21Data.value && !ema9Data.code && !ema21Data.code) {
+                    const ema9 = parseFloat(ema9Data.value);
+                    const ema21 = parseFloat(ema21Data.value);
+                    indicatorData[pair.id].ema9 = ema9;
+                    indicatorData[pair.id].ema21 = ema21;
+                    
+                    const status = ema9 > ema21 ? 'BULLISH' : 'BEARISH';
+                    const color = ema9 > ema21 ? 'text-green-400' : 'text-red-400';
+                    document.getElementById(`ema-${pair.id}`).innerHTML = `<span class="${color}">${status}</span>`;
+                } else {
+                    throw new Error('Invalid EMA data');
+                }
+            } catch (e) {
+                console.error(`EMA error for ${pair.id}:`, e);
+                indicatorData[pair.id].ema9 = null;
+                document.getElementById(`ema-${pair.id}`).innerHTML = '<span class="text-slate-500">--</span>';
+            } finally {
+                markIndicatorLoaded(pair.id);
+            }
+        }
+
+        async function fetchADX(pair) {
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 5000);
+                
+                const response = await fetch(
+                    `https://api.twelvedata.com/adx?symbol=${pair.id.toUpperCase()}&interval=${currentTF}&time_period=14&apikey=${API_KEY}`,
+                    { signal: controller.signal }
+                );
+                clearTimeout(timeoutId);
+                
+                const data = await response.json();
+                if (data.value && !data.code) {
+                    const adx = parseFloat(data.value);
+                    indicatorData[pair.id].adx = adx;
+                    
+                    let strength = 'WEAK';
+                    if (adx > 50) strength = 'STRONG';
+                    else if (adx > 25) strength = 'TREND';
+                    
+                    const color = adx > 25 ? 'text-green-400' : 'text-yellow-400';
+                    document.getElementById(`adx-${pair.id}`).innerHTML = `<span class="${color}">${strength}</span>`;
+                } else {
+                    throw new Error(data.message || 'Invalid ADX data');
+                }
+            } catch (e) {
+                console.error(`ADX error for ${pair.id}:`, e);
+                indicatorData[pair.id].adx = null;
+                document.getElementById(`adx-${pair.id}`).innerHTML = '<span class="text-slate-500">--</span>';
+            } finally {
+                markIndicatorLoaded(pair.id);
+            }
+        }
+
+        function markIndicatorLoaded(pairId) {
+            if (!pendingUpdates[pairId]) pendingUpdates[pairId] = 0;
+            pendingUpdates[pairId]++;
+            
+            // Update signal when we have at least 3 indicators or all 6
+            if (pendingUpdates[pairId] >= 3) {
+                updateCompositeSignal(pairId);
+            }
+            if (pendingUpdates[pairId] >= 6) {
+                if (updateTimeouts[pairId]) {
+                    clearTimeout(updateTimeouts[pairId]);
+                    delete updateTimeouts[pairId];
+                }
+            }
+        }
+
+        function updateCompositeSignal(id, force = false) {
+            const data = indicatorData[id];
+            if (!data) return;
+            
+            // Count available indicators
+            const available = ['rsi', 'macd', 'bbPosition', 'stochK', 'ema9', 'adx'].filter(key => data[key] !== null && data[key] !== undefined).length;
+            
+            if (available < 3 && !force) {
+                console.log(`Waiting for more indicators for ${id}... (${available}/6)`);
+                return;
+            }
+            
+            let buyScore = 0;
+            let sellScore = 0;
+            let totalWeight = 0;
+            const signals = [];
+            
+            // RSI (Weight: 20%)
+            if (data.rsi !== undefined && data.rsi !== null) {
+                totalWeight += 20;
+                if (data.rsi < 30) { buyScore += 20; signals.push({ name: 'RSI', signal: 'buy', text: 'Oversold' }); }
+                else if (data.rsi > 70) { sellScore += 20; signals.push({ name: 'RSI', signal: 'sell', text: 'Overbought' }); }
+                else if (data.rsi < 45) { buyScore += 10; signals.push({ name: 'RSI', signal: 'buy', text: 'Weak' }); }
+                else if (data.rsi > 55) { sellScore += 10; signals.push({ name: 'RSI', signal: 'sell', text: 'Strong' }); }
+                else { signals.push({ name: 'RSI', signal: 'neutral', text: 'Neutral' }); }
+            } else if (force) {
+                signals.push({ name: 'RSI', signal: 'error', text: 'N/A' });
+            }
+            
+            // MACD (Weight: 20%)
+            if (data.macd !== undefined && data.macd !== null && data.macdSignal !== undefined) {
+                totalWeight += 20;
+                if (data.macd > data.macdSignal) { 
+                    buyScore += 20; 
+                    signals.push({ name: 'MACD', signal: 'buy', text: 'Bullish' }); 
+                }
+                else { 
+                    sellScore += 20; 
+                    signals.push({ name: 'MACD', signal: 'sell', text: 'Bearish' }); 
+                }
+            } else if (force) {
+                signals.push({ name: 'MACD', signal: 'error', text: 'N/A' });
+            }
+            
+            // Bollinger Bands (Weight: 15%)
+            if (data.bbPosition !== undefined && data.bbPosition !== null) {
+                totalWeight += 15;
+                if (data.bbPosition < 10) { buyScore += 15; signals.push({ name: 'BB', signal: 'buy', text: 'Lower' }); }
+                else if (data.bbPosition > 90) { sellScore += 15; signals.push({ name: 'BB', signal: 'sell', text: 'Upper' }); }
+                else if (data.bbPosition < 30) { buyScore += 7; signals.push({ name: 'BB', signal: 'buy', text: 'Low' }); }
+                else if (data.bbPosition > 70) { sellScore += 7; signals.push({ name: 'BB', signal: 'sell', text: 'High' }); }
+                else { signals.push({ name: 'BB', signal: 'neutral', text: 'Mid' }); }
+            } else if (force) {
+                signals.push({ name: 'BB', signal: 'error', text: 'N/A' });
+            }
+            
+            // Stochastic (Weight: 15%)
+            if (data.stochK !== undefined && data.stochK !== null) {
+                totalWeight += 15;
+                if (data.stochK < 20) { buyScore += 15; signals.push({ name: 'STOCH', signal: 'buy', text: 'Oversold' }); }
+                else if (data.stochK > 80) { sellScore += 15; signals.push({ name: 'STOCH', signal: 'sell', text: 'Overbought' }); }
+                else if (data.stochK < 50) { buyScore += 7; signals.push({ name: 'STOCH', signal: 'buy', text: 'Low' }); }
+                else if (data.stochK > 50) { sellScore += 7; signals.push({ name: 'STOCH', signal: 'sell', text: 'High' }); }
+            } else if (force) {
+                signals.push({ name: 'STOCH', signal: 'error', text: 'N/A' });
+            }
+            
+            // EMA Crossover (Weight: 20%)
+            if (data.ema9 !== undefined && data.ema9 !== null && data.ema21 !== undefined) {
+                totalWeight += 20;
+                if (data.ema9 > data.ema21) { 
+                    buyScore += 20; 
+                    signals.push({ name: 'EMA', signal: 'buy', text: '9>21' }); 
+                }
+                else { 
+                    sellScore += 20; 
+                    signals.push({ name: 'EMA', signal: 'sell', text: '9<21' }); 
+                }
+            } else if (force) {
+                signals.push({ name: 'EMA', signal: 'error', text: 'N/A' });
+            }
+            
+            // ADX (Weight: 10%)
+            if (data.adx !== undefined && data.adx !== null) {
+                totalWeight += 10;
+                if (data.adx > 25) {
+                    if (buyScore > sellScore) buyScore += 10;
+                    else if (sellScore > buyScore) sellScore += 10;
+                    signals.push({ name: 'ADX', signal: 'buy', text: 'Strong' });
+                } else {
+                    signals.push({ name: 'ADX', signal: 'neutral', text: 'Weak' });
+                }
+            } else if (force) {
+                signals.push({ name: 'ADX', signal: 'error', text: 'N/A' });
+            }
+            
+            // Calculate confidence
+            const buyConfidence = totalWeight > 0 ? (buyScore / totalWeight) * 100 : 0;
+            const sellConfidence = totalWeight > 0 ? (sellScore / totalWeight) * 100 : 0;
+            const confidence = Math.max(buyConfidence, sellConfidence);
+            
+            let signal = 'HOLD';
+            let signalClass = 'signal-hold';
+            let signalColor = 'text-yellow-400';
+            
+            if (buyConfidence >= 80 && confidence > 70) {
+                signal = 'STRONG BUY';
+                signalClass = 'signal-strong-buy';
+                signalColor = 'text-green-600';
+            } else if (buyConfidence >= 60 && confidence > 50) {
+                signal = 'BUY';
+                signalClass = 'signal-buy';
+                signalColor = 'text-green-400';
+            } else if (sellConfidence >= 80 && confidence > 70) {
+                signal = 'STRONG SELL';
+                signalClass = 'signal-strong-sell';
+                signalColor = 'text-red-600';
+            } else if (sellConfidence >= 60 && confidence > 50) {
+                signal = 'SELL';
+                signalClass = 'signal-sell';
+                signalColor = 'text-red-400';
+            }
+            
+            // If we have very few indicators, show partial signal
+            if (available < 3 && force) {
+                signal = 'ANALYZING...';
+                signalColor = 'text-yellow-400';
+            }
+            
+            // Update UI
+            const card = document.getElementById(`card-${id}`);
+            card.className = card.className.replace(/signal-\w+/g, '') + ' ' + signalClass;
+            
+            const signalEl = document.getElementById(`signal-${id}`);
+            signalEl.textContent = signal;
+            signalEl.className = `text-sm font-black ${signalColor}`;
+            
+            document.getElementById(`strength-${id}`).style.width = confidence + '%';
+            document.getElementById(`confidence-text-${id}`).textContent = confidence.toFixed(0) + '%' + (available < 6 ? ` (${available}/6)` : '');
+            
+            // Update indicator pills
+            const tagsContainer = document.getElementById(`signal-tags-${id}`);
+            tagsContainer.innerHTML = signals.map(s => 
+                `<span class="indicator-pill ${s.signal}">${s.name}: ${s.text}</span>`
+            ).join('');
+            
+            // Update entry/SL/TP only if we have a valid signal
+            const price = lastPrices[id] || 0;
+            if (price && (signal.includes('BUY') || signal.includes('SELL'))) {
+                const pip = PAIRS.find(p => p.id === id).pip;
+                const isBuy = signal.includes('BUY');
+                const multiplier = signal.includes('STRONG') ? 1.5 : 1;
+                
+                const entry = price.toFixed(id === 'eurgbp' ? 4 : 2);
+                const sl = isBuy ? 
+                    (price - pip * 15 * multiplier).toFixed(2) : 
+                    (price + pip * 15 * multiplier).toFixed(2);
+                const tp = isBuy ? 
+                    (price + pip * 30 * multiplier).toFixed(2) : 
+                    (price - pip * 30 * multiplier).toFixed(2);
+                
+                document.getElementById(`entry-${id}`).textContent = entry;
+                document.getElementById(`sltp-${id}`).textContent = `${sl}/${tp}`;
+            }
+        }
+
+        function forceRefresh() {
+            console.log('Force refreshing all data...');
+            indicatorData = {};
+            pendingUpdates = {};
+            Object.keys(updateTimeouts).forEach(key => clearTimeout(updateTimeouts[key]));
+            updateTimeouts = {};
+            fetchAllIndicators();
+        }
+
+        async function fetchYahooNews() {
+            const newsList = document.getElementById('news-list');
+            const rssFeeds = [
+                'https://finance.yahoo.com/rss/',
+                'https://finance.yahoo.com/topic/forex-markets/rss/',
+                'https://finance.yahoo.com/topic/currencies/rss/'
+            ];
+            
+            try {
+                const proxyUrl = 'https://api.allorigins.win/raw?url=';
+                const randomFeed = rssFeeds[Math.floor(Math.random() * rssFeeds.length)];
+                
+                const response = await fetch(proxyUrl + encodeURIComponent(randomFeed));
+                const xmlText = await response.text();
+                
+                const parser = new DOMParser();
+                const xmlDoc = parser.parseFromString(xmlText, 'text/xml');
+                const items = xmlDoc.querySelectorAll('item');
+                
+                if (items.length > 0) {
+                    let html = '';
+                    items.forEach((item, index) => {
+                        if (index >= 5) return;
+                        
+                        const title = item.querySelector('title')?.textContent || 'No title';
+                        const description = item.querySelector('description')?.textContent || '';
+                        const link = item.querySelector('link')?.textContent || '#';
+                        const pubDate = item.querySelector('pubDate')?.textContent || '';
+                        
+                        const cleanDesc = description.replace(/<[^>]*>/g, '').substring(0, 120) + '...';
+                        
+                        html += `
+                            <div class="news-item cursor-pointer" onclick="window.open('${link}', '_blank')">
+                                <h4 class="text-sm font-bold leading-tight mb-1 hover:text-blue-400 transition-colors">${title}</h4>
+                                <p class="text-xs opacity-60 line-clamp-2 mb-1">${cleanDesc}</p>
+                                <span class="text-[10px] opacity-40">${formatDate(pubDate)}</span>
+                            </div>
+                        `;
+                    });
+                    newsList.innerHTML = html;
+                } else {
+                    throw new Error('No RSS items found');
+                }
+            } catch (e) {
+                console.error('Yahoo RSS fetch error:', e);
+                newsList.innerHTML = getMockYahooNews();
+            }
+        }
+
+        function formatDate(dateStr) {
+            if (!dateStr) return '';
+            try {
+                const date = new Date(dateStr);
+                const now = new Date();
+                const diff = Math.floor((now - date) / 60000);
+                
+                if (diff < 60) return `${diff}m ago`;
+                if (diff < 1440) return `${Math.floor(diff/60)}h ago`;
+                return `${Math.floor(diff/1440)}d ago`;
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function getMockYahooNews() {
+            const yahooNews = [
+                { 
+                    title: "GBP/JPY Eyes 190 as BoE Holds Firm on Rates", 
+                    desc: "Sterling maintains strength against yen as UK inflation data supports hawkish stance.",
+                    time: "2h ago",
+                    link: "https://finance.yahoo.com/quote/GBPJPY=X/news"
+                },
+                { 
+                    title: "EUR/GBP Breaks Below 0.85 Support Zone", 
+                    desc: "Euro weakens against pound amid diverging ECB and BoE policy expectations.",
+                    time: "4h ago",
+                    link: "https://finance.yahoo.com/quote/EURGBP=X/news"
+                },
+                { 
+                    title: "Forex Volatility Surges on Fed Uncertainty", 
+                    desc: "Currency markets experience heightened volatility as traders reassess Fed rate cut timeline.",
+                    time: "6h ago",
+                    link: "https://finance.yahoo.com/topic/forex-markets"
+                },
+                { 
+                    title: "Yen Weakness Persists Despite Intervention Threats", 
+                    desc: "Japanese authorities warn of action as USD/JPY approaches 152.",
+                    time: "8h ago",
+                    link: "https://finance.yahoo.com/quote/USDJPY=X/news"
+                }
+            ];
+            
+            return yahooNews.map(n => `
+                <div class="news-item cursor-pointer" onclick="window.open('${n.link}', '_blank')">
+                    <h4 class="text-sm font-bold leading-tight mb-1 hover:text-blue-400 transition-colors">${n.title}</h4>
+                    <p class="text-xs opacity-60 line-clamp-2 mb-1">${n.desc}</p>
+                    <span class="text-[10px] opacity-40">${n.time}</span>
+                </div>
+            `).join('');
+        }
+
+        function toggleTheme() {
+            document.body.classList.toggle('light-theme');
+        }
+
+        function changeTF(tf, btn) {
+            const tfMap = { '1min': '1min', '15min': '15min', '1h': '1h', '4h': '4h' };
+            currentTF = tfMap[tf] || '1min';
+            
+            document.querySelectorAll('.tf-btn').forEach(b => {
+                b.classList.remove('bg-blue-600', 'text-white', 'opacity-50');
+                b.classList.add('opacity-50');
+            });
+            btn.classList.remove('opacity-50');
+            btn.classList.add('bg-blue-600', 'text-white');
+            
+            // Clear and refetch
+            indicatorData = {};
+            pendingUpdates = {};
+            Object.keys(updateTimeouts).forEach(key => clearTimeout(updateTimeouts[key]));
+            updateTimeouts = {};
+            fetchAllIndicators();
+        }
+
+        function copySignal(id) {
+            const pair = PAIRS.find(p => p.id === id);
+            const signal = document.getElementById(`signal-${id}`).textContent;
+            const entry = document.getElementById(`entry-${id}`).textContent;
+            const sltp = document.getElementById(`sltp-${id}`).textContent;
+            
+            const text = `${pair.name} | ${signal} | Entry: ${entry} | SL/TP: ${sltp}`;
+            
+            navigator.clipboard.writeText(text).then(() => {
+                const toast = document.getElementById('toast');
+                toast.style.display = 'block';
+                setTimeout(() => toast.style.display = 'none', 2000);
+            });
+        }
+
+        init();
+    </script>
+</body>
+</html>
